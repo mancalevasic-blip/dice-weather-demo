@@ -1,45 +1,81 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState } from 'react'
 
-const DICE_FACES = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅']
-const ROLL_DURATION_MS = 800
-const ROLL_TICK_MS = 80
+// Each die is a real CSS 3D cube. FACE_ANGLES gives the cube rotation (in
+// degrees, normalized to [0, 360)) that brings the given value's face to
+// the front, facing the viewer.
+const FACE_ANGLES = {
+  1: { x: 0, y: 0 },
+  2: { x: 0, y: 90 },
+  3: { x: 90, y: 0 },
+  4: { x: 270, y: 0 },
+  5: { x: 0, y: 270 },
+  6: { x: 0, y: 180 },
+}
 
-function Die({ value, rolling }) {
+const DOT_LAYOUTS = {
+  1: ['g'],
+  2: ['a', 'b'],
+  3: ['a', 'g', 'b'],
+  4: ['a', 'c', 'd', 'b'],
+  5: ['a', 'c', 'd', 'b', 'g'],
+  6: ['a', 'c', 'd', 'b', 'e', 'f'],
+}
+
+const ROLL_DURATION_MS = 900
+
+function Face({ value, faceClass }) {
   return (
-    <span className={`die ${rolling ? 'rolling' : ''}`}>
-      {DICE_FACES[value - 1]}
-    </span>
+    <div className={`die-face ${faceClass}`}>
+      {DOT_LAYOUTS[value].map((area) => (
+        <span key={area} className="pip" style={{ gridArea: area }} />
+      ))}
+    </div>
   )
+}
+
+function Die3D({ rotation }) {
+  return (
+    <div className="die-scene">
+      <div
+        className="die-cube"
+        style={{ transform: `rotateX(${rotation.x}deg) rotateY(${rotation.y}deg)` }}
+      >
+        <Face value={1} faceClass="face-front" />
+        <Face value={6} faceClass="face-back" />
+        <Face value={2} faceClass="face-right" />
+        <Face value={5} faceClass="face-left" />
+        <Face value={3} faceClass="face-top" />
+        <Face value={4} faceClass="face-bottom" />
+      </div>
+    </div>
+  )
+}
+
+function randomTurns() {
+  return (2 + Math.floor(Math.random() * 2)) * 360
+}
+
+function nextRotation(current, targetValue) {
+  const target = FACE_ANGLES[targetValue]
+  const forwardTo = (from, to) => (((to - (from % 360)) % 360) + 360) % 360
+  return {
+    x: current.x + randomTurns() + forwardTo(current.x, target.x),
+    y: current.y + randomTurns() + forwardTo(current.y, target.y),
+  }
 }
 
 function DiceRoller() {
   const [dice, setDice] = useState([1, 1])
+  const [rotations, setRotations] = useState([{ x: 0, y: 0 }, { x: 0, y: 0 }])
   const [rolling, setRolling] = useState(false)
-  const intervalRef = useRef(null)
-
-  useEffect(() => () => clearInterval(intervalRef.current), [])
 
   function rollDice() {
     if (rolling) return
+    const newDice = [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)]
+    setRotations((prev) => prev.map((r, i) => nextRotation(r, newDice[i])))
+    setDice(newDice)
     setRolling(true)
-    const startedAt = Date.now()
-
-    intervalRef.current = setInterval(() => {
-      setDice([
-        1 + Math.floor(Math.random() * 6),
-        1 + Math.floor(Math.random() * 6),
-      ])
-
-      if (Date.now() - startedAt >= ROLL_DURATION_MS) {
-        clearInterval(intervalRef.current)
-        const finalDice = [
-          1 + Math.floor(Math.random() * 6),
-          1 + Math.floor(Math.random() * 6),
-        ]
-        setDice(finalDice)
-        setRolling(false)
-      }
-    }, ROLL_TICK_MS)
+    setTimeout(() => setRolling(false), ROLL_DURATION_MS)
   }
 
   const sum = dice[0] + dice[1]
@@ -48,8 +84,8 @@ function DiceRoller() {
     <section className="card">
       <h2>🎲 Dice Roller</h2>
       <div className="dice-row">
-        <Die value={dice[0]} rolling={rolling} />
-        <Die value={dice[1]} rolling={rolling} />
+        <Die3D rotation={rotations[0]} />
+        <Die3D rotation={rotations[1]} />
       </div>
       <p className="result-line">
         Result: <strong>{dice[0]}</strong> + <strong>{dice[1]}</strong> = <strong>{sum}</strong>
