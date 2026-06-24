@@ -18,12 +18,13 @@ Build one demo app (dice roller + city weather lookup) and deploy it through sev
    - Text input for a city name.
    - Pressing Enter in the field OR clicking "Get temperature" fetches and displays the
      current temperature for that city.
-   - Uses the OpenWeatherMap free tier ("Current Weather Data" API, free plan: 60
-     calls/min, 1,000,000 calls/month, sufficient for a demo).
-   - I will guide the user through creating a free OpenWeatherMap account and generating
-     an API key (https://openweathermap.org/api -> sign up -> API keys tab). Key is never
-     committed to git; it is supplied via environment variables
-     (`OPENWEATHER_API_KEY`) per platform.
+   - Uses **Open-Meteo** (https://open-meteo.com), which is free and requires no API key
+     or account: first resolve the city name to coordinates via its geocoding endpoint
+     (`https://geocoding-api.open-meteo.com/v1/search?name={city}&count=1`), then fetch
+     current conditions via its forecast endpoint
+     (`https://api.open-meteo.com/v1/forecast?latitude=..&longitude=..&current_weather=true`).
+     Switched from OpenWeatherMap (which required a signup + API key) at the user's
+     request, to remove the account/key step entirely.
 
 ## Architecture decisions (confirmed with user)
 - **Streamlit ≠ React**: Streamlit is Python-only and does not naturally host a separate
@@ -54,29 +55,25 @@ Build one demo app (dice roller + city weather lookup) and deploy it through sev
 
 ## Weather API contract
 - Backend endpoint: `GET /api/weather?city={city}`
-- Calls `https://api.openweathermap.org/data/2.5/weather?q={city}&appid={KEY}&units=metric`
+- Internally: geocode the city via Open-Meteo's geocoding endpoint, then fetch
+  `current_weather` from its forecast endpoint using the resolved latitude/longitude.
 - Returns JSON: `{ "city": str, "temperature_c": float }` or a 404-style error if the city
   isn't found.
 - Frontend/Streamlit displays temperature in °C, and a clear "city not found" message on
   error.
 
 ## Secrets handling per platform
-- **Local dev**: `.env` file (gitignored) with `OPENWEATHER_API_KEY=...`.
-- **Vercel**: set `OPENWEATHER_API_KEY` in Project Settings → Environment Variables.
-- **Streamlit Cloud**: set `OPENWEATHER_API_KEY` in App Settings → Secrets
-  (`.streamlit/secrets.toml` format), never committed.
-- **VPS**: set via systemd unit `Environment=` line or an `/etc/<app>.env` file loaded by
-  the service, not committed to git.
+- None needed for weather — Open-Meteo requires no API key. No `.env`, no environment
+  variables, no platform secrets needed for this feature.
 
 ## Deployment guidance to give the user (after code exists)
 1. **GitHub**: both Vercel and Streamlit Community Cloud deploy from a GitHub repo.
    I will `git init`, commit, and walk the user through creating a GitHub repo (via `gh`
    CLI if authenticated, otherwise manual steps) and pushing.
-2. **Vercel**: import the GitHub repo, set root directory to `vercel-app`, set the
-   `OPENWEATHER_API_KEY` env var, deploy. Vercel auto-detects the Vite frontend and the
-   `/api` Python functions.
+2. **Vercel**: import the GitHub repo, set root directory to `vercel-app`, deploy. Vercel
+   auto-detects the Vite frontend and the `/api` Python function. No env vars needed.
 3. **Streamlit Community Cloud**: connect the GitHub repo, set main file path to
-   `streamlit-app/streamlit_app.py`, add the secret, deploy.
+   `streamlit-app/streamlit_app.py`, deploy. No secrets needed.
 4. **VPS** (later, manual/optional): provision Ubuntu VPS, install Python + nginx, copy
    `vps-app`, build the React frontend (`npm run build`), run FastAPI via
    uvicorn+systemd, configure nginx as reverse proxy + static file server, set up a

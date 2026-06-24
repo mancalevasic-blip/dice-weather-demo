@@ -1,4 +1,3 @@
-import os
 import random
 import time
 
@@ -6,37 +5,47 @@ import requests
 import streamlit as st
 
 DICE_FACES = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"]
-OPENWEATHER_URL = "https://api.openweathermap.org/data/2.5/weather"
+GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
+FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
 st.set_page_config(page_title="Dice & Weather Demo", page_icon="🎲")
 
 
-def get_api_key():
-    # Works locally via .streamlit/secrets.toml and on Streamlit Cloud via App Secrets.
-    return st.secrets.get("OPENWEATHER_API_KEY", os.environ.get("OPENWEATHER_API_KEY"))
-
-
 def fetch_temperature(city: str):
-    api_key = get_api_key()
-    if not api_key:
-        return None, "Server is missing OPENWEATHER_API_KEY."
+    try:
+        geo_response = requests.get(
+            GEOCODING_URL, params={"name": city, "count": 1}, timeout=10
+        )
+    except requests.RequestException as exc:
+        return None, f"Could not reach the geocoding service: {exc}"
+
+    if geo_response.status_code != 200:
+        return None, "Geocoding provider error."
+
+    geo_results = geo_response.json().get("results")
+    if not geo_results:
+        return None, f"City '{city}' not found."
+
+    location = geo_results[0]
 
     try:
-        response = requests.get(
-            OPENWEATHER_URL,
-            params={"q": city, "appid": api_key, "units": "metric"},
+        forecast_response = requests.get(
+            FORECAST_URL,
+            params={
+                "latitude": location["latitude"],
+                "longitude": location["longitude"],
+                "current_weather": "true",
+            },
             timeout=10,
         )
     except requests.RequestException as exc:
         return None, f"Could not reach the weather service: {exc}"
 
-    if response.status_code == 404:
-        return None, f"City '{city}' not found."
-    if response.status_code != 200:
+    if forecast_response.status_code != 200:
         return None, "Weather provider error."
 
-    data = response.json()
-    return {"city": data.get("name", city), "temperature_c": data["main"]["temp"]}, None
+    current_weather = forecast_response.json()["current_weather"]
+    return {"city": location["name"], "temperature_c": current_weather["temperature"]}, None
 
 
 st.title("Dice & Weather Demo")

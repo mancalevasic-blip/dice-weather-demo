@@ -1,45 +1,51 @@
-import os
 import random
 
 import requests
-from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-load_dotenv()
-
 app = FastAPI()
 
-OPENWEATHER_URL = "https://api.openweathermap.org/data/2.5/weather"
+GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
+FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
 
 @app.get("/api/weather")
 def get_weather(city: str):
-    api_key = os.environ.get("OPENWEATHER_API_KEY")
-    if not api_key:
-        return JSONResponse(
-            status_code=500,
-            content={"error": "Server is missing OPENWEATHER_API_KEY."},
-        )
-
-    response = requests.get(
-        OPENWEATHER_URL,
-        params={"q": city, "appid": api_key, "units": "metric"},
-        timeout=10,
+    geo_response = requests.get(
+        GEOCODING_URL, params={"name": city, "count": 1}, timeout=10
     )
-
-    if response.status_code == 404:
-        return JSONResponse(status_code=404, content={"error": f"City '{city}' not found."})
-    if response.status_code != 200:
+    if geo_response.status_code != 200:
         return JSONResponse(
             status_code=502,
-            content={"error": "Weather provider error.", "details": response.text},
+            content={"error": "Geocoding provider error.", "details": geo_response.text},
         )
 
-    data = response.json()
+    geo_results = geo_response.json().get("results")
+    if not geo_results:
+        return JSONResponse(status_code=404, content={"error": f"City '{city}' not found."})
+
+    location = geo_results[0]
+
+    forecast_response = requests.get(
+        FORECAST_URL,
+        params={
+            "latitude": location["latitude"],
+            "longitude": location["longitude"],
+            "current_weather": "true",
+        },
+        timeout=10,
+    )
+    if forecast_response.status_code != 200:
+        return JSONResponse(
+            status_code=502,
+            content={"error": "Weather provider error.", "details": forecast_response.text},
+        )
+
+    current_weather = forecast_response.json()["current_weather"]
     return {
-        "city": data.get("name", city),
-        "temperature_c": data["main"]["temp"],
+        "city": location["name"],
+        "temperature_c": current_weather["temperature"],
     }
 
 
